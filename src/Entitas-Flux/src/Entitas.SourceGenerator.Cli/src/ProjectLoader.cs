@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -17,12 +19,29 @@ namespace Entitas.SourceGenerator.Cli
     public static class ProjectLoader
     {
         /// <summary>
+        /// Reads a csproj. Unity's csproj files list every source file and reference
+        /// themselves and are read as they are (<see cref="ParseListedProject"/>). Only an
+        /// SDK-style project in which that finds no Entitas.dll — one that gets its files by
+        /// globs and Entitas by a project or package reference, as a plain .NET game does —
+        /// is asked of MSBuild instead (<see cref="ParseSdkProject"/>), so nothing Unity
+        /// projects rely on goes through the new path.
+        /// </summary>
+        public static ProjectInfo ParseProject(string csprojPath)
+        {
+            var listed = ParseListedProject(csprojPath);
+            if (ReferencesEntitas(listed) || !IsSdkStyle(csprojPath))
+                return listed;
+
+            return ParseSdkProject(csprojPath);
+        }
+
+        /// <summary>
         /// Parses a legacy, non-SDK Unity csproj (MSBuild XML namespace
         /// http://schemas.microsoft.com/developer/msbuild/2003). All element lookups are
         /// namespace-agnostic (compare <see cref="XName.LocalName"/>), and relative paths
         /// are resolved against the csproj's directory with backslashes normalized.
         /// </summary>
-        public static ProjectInfo ParseProject(string csprojPath)
+        public static ProjectInfo ParseListedProject(string csprojPath)
         {
             var projectDir = Path.GetDirectoryName(csprojPath)!;
             var doc = XDocument.Load(csprojPath);
@@ -98,6 +117,78 @@ namespace Entitas.SourceGenerator.Cli
                 references.Distinct(StringComparer.Ordinal).ToList(),
                 defines.Distinct(StringComparer.Ordinal).ToList(),
                 languageVersion);
+        }
+
+        static bool ReferencesEntitas(ProjectInfo project) =>
+            project.References.Any(r => string.Equals(Path.GetFileName(r), "Entitas.dll", StringComparison.OrdinalIgnoreCase));
+
+        public static bool IsSdkStyle(string csprojPath)
+        {
+            var root = XDocument.Load(csprojPath).Root;
+            return root != null &&
+                   (root.Attribute("Sdk") != null || root.Elements().Any(e => e.Name.LocalName == "Sdk"));
+        }
+
+        /// <summary>
+        /// An SDK-style project as MSBuild evaluates it: the Compile items after globs,
+        /// imports and linked files, the resolved references (project references point at
+        /// their built output, so build the project once first) and the defines. Generated
+        /// global usings are included, since the sources depend on them.
+        /// </summary>
+        public static ProjectInfo ParseSdkProject(string csprojPath)
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(csprojPath)!,
+            };
+            foreach (var argument in new[]
+                     {
+                         "msbuild", csprojPath, "-nologo", "-restore", "-t:ResolveReferences;GenerateGlobalUsings",
+                         "-getItem:Compile", "-getItem:ReferencePath", "-getProperty:DefineConstants", "-getProperty:LangVersion",
+                     })
+                start.ArgumentList.Add(argument);
+
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("could not start dotnet msbuild");
+            var errors = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException(
+                    $"dotnet msbuild could not evaluate {Path.GetFileName(csprojPath)} (restore or build it once):\n{output}{errors.Result}");
+
+            using var json = JsonDocument.Parse(output);
+            var items = json.RootElement.GetProperty("Items");
+            var properties = json.RootElement.GetProperty("Properties");
+
+            var sources = new List<string>();
+            var missing = new List<string>();
+            foreach (var item in items.GetProperty("Compile").EnumerateArray())
+            {
+                var path = item.GetProperty("FullPath").GetString()!;
+                (File.Exists(path) ? sources : missing).Add(path);
+            }
+
+            var references = items.TryGetProperty("ReferencePath", out var referencePaths)
+                ? referencePaths.EnumerateArray().Select(r => r.GetProperty("FullPath").GetString()!).Where(File.Exists).ToList()
+                : new List<string>();
+
+            var defines = (properties.GetProperty("DefineConstants").GetString() ?? "")
+                .Split(';')
+                .Select(d => d.Trim())
+                .Where(d => d.Length > 0)
+                .ToList();
+
+            var languageVersion = properties.GetProperty("LangVersion").GetString();
+
+            return new ProjectInfo(
+                sources,
+                missing,
+                references.Distinct(StringComparer.Ordinal).ToList(),
+                defines.Distinct(StringComparer.Ordinal).ToList(),
+                string.IsNullOrWhiteSpace(languageVersion) ? null : languageVersion);
         }
 
         static string? ResolvePath(string projectDir, string? raw)
