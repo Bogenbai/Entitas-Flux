@@ -12,6 +12,15 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 ## [Unreleased]
 
 ### Added
+- **The CLIs read plain .NET projects, not only Unity's.** `entitas-graph`, `entitas-gen` and
+  `entitas-rename` read a csproj through `ProjectLoader`, which only understood Unity's: every
+  file and reference listed, Entitas as a `HintPath`. An SDK-style project that gets its files
+  by globs and Entitas by a project or package reference stopped with "does not reference a
+  readable Entitas.dll". Such a project is now evaluated by MSBuild (`dotnet msbuild -restore
+  -getItem:Compile -getItem:ReferencePath`, generated global usings included). Unity projects
+  are untouched: the new path runs only for an SDK-style csproj in which the listed reading
+  finds no Entitas.dll, and Cat Caffeine's graph is byte-identical. Build such a project once
+  so its project references exist; pass it with `--project`.
 - **`PostConstructors = PostConstructorCalls.Direct`.** The generated `Contexts` constructor
   finds its `[PostConstructor]` methods (entity-index setup, context observers, your own) with
   `GetType().GetMethods()`, which a trimmer can strip: under NativeAOT, or IL2CPP with high

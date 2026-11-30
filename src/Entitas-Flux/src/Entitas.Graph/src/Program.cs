@@ -273,7 +273,9 @@ namespace Entitas.Graph
             if (compilation.GetTypeByMetadataName("Entitas.IComponent") == null)
                 throw new InvalidOperationException(
                     $"{Path.GetFileName(csproj)} does not reference a readable Entitas.dll, so no component can be recognised. " +
-                    "Open the project in Unity once (it fills Library/ and rewrites the .csproj files), then run again.");
+                    (ProjectLoader.IsSdkStyle(csproj)
+                        ? "Build the project once (dotnet build) so its references exist, then run again."
+                        : "Open the project in Unity once (it fills Library/ and rewrites the .csproj files), then run again."));
 
             // File mode with a csproj Unity has not rewritten since the last generation: take
             // every generated file in the output folder, or part of the API would be missing.
