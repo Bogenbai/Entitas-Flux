@@ -26,6 +26,7 @@ namespace Entitas.SourceGenerator.CodeGeneration
         public const string ContextDefinition = Ns + "ContextDefinitionAttribute";
         public const string EntitasGeneration = Ns + "EntitasGenerationAttribute";
         public const string DisableEntitasGenerator = Ns + "DisableEntitasGeneratorAttribute";
+        public const string PostConstructor = Ns + "PostConstructorAttribute";
     }
 
     public static class WellKnownTypes

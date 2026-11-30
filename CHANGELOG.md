@@ -11,6 +11,16 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 
 ## [Unreleased]
 
+### Added
+- **`PostConstructors = PostConstructorCalls.Direct`.** The generated `Contexts` constructor
+  finds its `[PostConstructor]` methods (entity-index setup, context observers, your own) with
+  `GetType().GetMethods()`, which a trimmer can strip: under NativeAOT, or IL2CPP with high
+  stripping, entity indices then never exist and `GetEntityWith…` throws. With
+  `[assembly: EntitasGeneration(PostConstructors = PostConstructorCalls.Direct)]` the
+  constructor calls each one by name, in ordinal order, generated ones under the `#if` they
+  were generated in; your own must be public parameterless methods of `partial class
+  Contexts`. Off by default: generated code is byte-identical unless you opt in.
+
 ## [0.6.3] - 2026-11-24
 
 ### Fixed
