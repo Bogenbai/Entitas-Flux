@@ -35,18 +35,26 @@ namespace Entitas.SourceGenerator
         /// <summary>Set when discovery itself threw; reported as ENT0101 instead of crashing the compiler.</summary>
         public string? DiscoveryError { get; }
 
+        /// <summary>
+        /// The project's own <c>[PostConstructor]</c> methods of <c>Contexts</c>, read only when
+        /// <see cref="PostConstructorCalls.Direct"/> is on (empty otherwise), sorted ordinally.
+        /// </summary>
+        public string[] PostConstructors { get; }
+
         public GenerationInput(
             bool enabled,
             string[] contextNames,
             EntitasGenerationOptions options,
             CodeGeneratorData[] data,
-            string? discoveryError)
+            string? discoveryError,
+            string[]? postConstructors = null)
         {
             Enabled = enabled;
             ContextNames = contextNames;
             Options = options;
             Data = data;
             DiscoveryError = discoveryError;
+            PostConstructors = postConstructors ?? new string[0];
         }
 
         static EntitasGenerationOptions DefaultOptions() =>
@@ -119,7 +127,7 @@ namespace Entitas.SourceGenerator
                 data.AddRange(result.Cleanups);
                 data.AddRange(result.WatchedCleanups);
 
-                return new GenerationInput(true, config.ContextNames, config.Options, data.ToArray(), null);
+                return new GenerationInput(true, config.ContextNames, config.Options, data.ToArray(), null, config.PostConstructors);
             }
             catch (Exception exception)
             {
@@ -144,6 +152,7 @@ namespace Entitas.SourceGenerator
                    string.Equals(DiscoveryError, other.DiscoveryError, StringComparison.Ordinal) &&
                    ContextNames.SequenceEqual(other.ContextNames, StringComparer.Ordinal) &&
                    Options.Equals(other.Options) &&
+                   PostConstructors.SequenceEqual(other.PostConstructors, StringComparer.Ordinal) &&
                    DataEquals(Data, other.Data);
         }
 
@@ -246,11 +255,15 @@ namespace Entitas.SourceGenerator
         public string[] ContextNames { get; }
         public EntitasGenerationOptions Options { get; }
 
-        public GenerationConfig(bool enabled, string[] contextNames, EntitasGenerationOptions options)
+        /// <summary>See <see cref="GenerationInput.PostConstructors"/>.</summary>
+        public string[] PostConstructors { get; }
+
+        public GenerationConfig(bool enabled, string[] contextNames, EntitasGenerationOptions options, string[]? postConstructors = null)
         {
             Enabled = enabled;
             ContextNames = contextNames;
             Options = options;
+            PostConstructors = postConstructors ?? new string[0];
         }
 
         public static GenerationConfig From(Compilation compilation)
@@ -263,14 +276,20 @@ namespace Entitas.SourceGenerator
             if (contextNames.Length == 0)
                 return Disabled;
 
-            return new GenerationConfig(true, contextNames, EntitasGenerators.ReadOptions(compilation));
+            var options = EntitasGenerators.ReadOptions(compilation);
+            var postConstructors = options.PostConstructors == PostConstructorCalls.Direct
+                ? DirectPostConstructors.Declared(compilation)
+                : new string[0];
+
+            return new GenerationConfig(true, contextNames, options, postConstructors);
         }
 
         public bool Equals(GenerationConfig? other) =>
             other != null &&
             Enabled == other.Enabled &&
             ContextNames.SequenceEqual(other.ContextNames, StringComparer.Ordinal) &&
-            Options.Equals(other.Options);
+            Options.Equals(other.Options) &&
+            PostConstructors.SequenceEqual(other.PostConstructors, StringComparer.Ordinal);
 
         public override bool Equals(object? obj) => Equals(obj as GenerationConfig);
 

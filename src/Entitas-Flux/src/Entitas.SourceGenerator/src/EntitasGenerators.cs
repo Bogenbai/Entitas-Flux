@@ -143,6 +143,9 @@ namespace Entitas.SourceGenerator
                 output.Add(new GeneratedSource(fileName, sb.ToString()));
             }
 
+            if (input.Options.PostConstructors == PostConstructorCalls.Direct)
+                output = DirectPostConstructors.Apply(output, input.PostConstructors);
+
             return new GenerationResult(output, diagnostics);
         }
 
@@ -265,6 +268,7 @@ namespace Entitas.SourceGenerator
             var visualDebugging = VisualDebuggingStyle.EntityGameObjects;
             var output = GenerationOutput.SourceGenerator;
             var outputPath = string.Empty;
+            var postConstructors = PostConstructorCalls.Reflection;
             var disabled = new List<string>();
 
             foreach (var attr in compilation.Assembly.GetAttributes())
@@ -286,6 +290,8 @@ namespace Entitas.SourceGenerator
                             output = (GenerationOutput)outputInt;
                         else if (named.Key == "OutputPath" && named.Value.Value is string path)
                             outputPath = path;
+                        else if (named.Key == "PostConstructors" && named.Value.Value is int postConstructorsInt)
+                            postConstructors = (PostConstructorCalls)postConstructorsInt;
                     }
                 }
                 else if (name == AttributeNames.DisableEntitasGenerator)
@@ -296,7 +302,7 @@ namespace Entitas.SourceGenerator
                 }
             }
 
-            return new EntitasGenerationOptions(entityApi, ignoreNamespaces, debugHooks, visualDebugging, disabled, output, outputPath);
+            return new EntitasGenerationOptions(entityApi, ignoreNamespaces, debugHooks, visualDebugging, disabled, output, outputPath, postConstructors);
         }
     }
 
@@ -315,6 +321,11 @@ namespace Entitas.SourceGenerator
     /// Mirror of the local <c>GenerationOutput</c> enum in the attributes assembly.
     /// </summary>
     public enum GenerationOutput { SourceGenerator = 0, Files = 1 }
+
+    /// <summary>
+    /// Mirror of the local <c>PostConstructorCalls</c> enum in the attributes assembly.
+    /// </summary>
+    public enum PostConstructorCalls { Reflection = 0, Direct = 1 }
 
     /// <summary>Resolved Entitas-Flux generation config for a single compilation.</summary>
     public sealed class EntitasGenerationOptions : IEquatable<EntitasGenerationOptions>
@@ -335,6 +346,9 @@ namespace Entitas.SourceGenerator
         /// <summary>Project-root-relative folder for <see cref="GenerationOutput.Files"/>; empty means the default.</summary>
         public string OutputPath { get; }
 
+        /// <summary>How the <c>Contexts</c> constructor runs <c>[PostConstructor]</c> methods; see <see cref="PostConstructorCalls"/>.</summary>
+        public PostConstructorCalls PostConstructors { get; }
+
         public EntitasGenerationOptions(
             EntityApiStyle entityApi,
             bool ignoreNamespaces,
@@ -342,7 +356,8 @@ namespace Entitas.SourceGenerator
             VisualDebuggingStyle visualDebugging,
             IReadOnlyList<string> disabledGenerators,
             GenerationOutput output = GenerationOutput.SourceGenerator,
-            string? outputPath = null)
+            string? outputPath = null,
+            PostConstructorCalls postConstructors = PostConstructorCalls.Reflection)
         {
             EntityApi = entityApi;
             IgnoreNamespaces = ignoreNamespaces;
@@ -351,6 +366,7 @@ namespace Entitas.SourceGenerator
             DisabledGenerators = disabledGenerators;
             Output = output;
             OutputPath = outputPath ?? string.Empty;
+            PostConstructors = postConstructors;
         }
 
         // Compared by value so GenerationInput can be: a config change must invalidate
@@ -362,6 +378,7 @@ namespace Entitas.SourceGenerator
             DebugHooks == other.DebugHooks &&
             VisualDebugging == other.VisualDebugging &&
             Output == other.Output &&
+            PostConstructors == other.PostConstructors &&
             string.Equals(OutputPath, other.OutputPath, StringComparison.Ordinal) &&
             DisabledGenerators.SequenceEqual(other.DisabledGenerators, StringComparer.Ordinal);
 
@@ -369,7 +386,7 @@ namespace Entitas.SourceGenerator
 
         public override int GetHashCode()
         {
-            var hash = ((int)EntityApi * 397) ^ (IgnoreNamespaces ? 1 : 0) ^ (DebugHooks ? 2 : 0) ^ ((int)VisualDebugging * 4099) ^ ((int)Output * 8191);
+            var hash = ((int)EntityApi * 397) ^ (IgnoreNamespaces ? 1 : 0) ^ (DebugHooks ? 2 : 0) ^ ((int)VisualDebugging * 4099) ^ ((int)Output * 8191) ^ ((int)PostConstructors * 131071);
             hash = unchecked(hash * 31 + StringComparer.Ordinal.GetHashCode(OutputPath));
             foreach (var name in DisabledGenerators)
                 hash = unchecked(hash * 31 + StringComparer.Ordinal.GetHashCode(name));

@@ -31,6 +31,17 @@ namespace Entitas.CodeGeneration.Attributes
     public enum GenerationOutput { SourceGenerator = 0, Files = 1 }
 
     /// <summary>
+    /// How the generated <c>Contexts</c> constructor runs its <c>[PostConstructor]</c> methods
+    /// (entity-index setup, context observers, your own). <see cref="Reflection"/> (the
+    /// default) finds them with <c>GetType().GetMethods()</c> when the constructor runs, as
+    /// Entitas always has. <see cref="Direct"/> calls each one by name, in ordinal order of
+    /// the names: nothing for a trimmer to strip, so entity indices also exist under
+    /// NativeAOT or IL2CPP with aggressive stripping. Your own post-constructors must then
+    /// be public, parameterless methods of a <c>partial class Contexts</c> in this assembly.
+    /// </summary>
+    public enum PostConstructorCalls { Reflection = 0, Direct = 1 }
+
+    /// <summary>
     /// Assembly-level configuration for the Entitas-Flux source generator. Place a
     /// single instance on the assembly that owns the components to customize
     /// generation without rebuilding the framework. Read by the generator via
@@ -66,6 +77,9 @@ namespace Entitas.CodeGeneration.Attributes
         /// <c>[assembly: ContextDefinition]</c> is used, which always does.
         /// </summary>
         public string OutputPath { get; set; } = "";
+
+        /// <summary>See <see cref="PostConstructorCalls"/>.</summary>
+        public PostConstructorCalls PostConstructors { get; set; } = PostConstructorCalls.Reflection;
     }
 
     /// <summary>
