@@ -16,7 +16,7 @@ namespace Entitas.SourceGenerator.CodeGeneration
         get {
             if (_matcher${ComponentName} == null) {
                 var matcher = (Entitas.Matcher<${EntityType}>)Entitas.Matcher<${EntityType}>.AllOf(${Index});
-                matcher.componentNames = ${componentNames};
+                matcher.componentNames = ${componentNames};${excludeByDefault}
                 _matcher${ComponentName} = matcher;
             }
 
@@ -26,20 +26,29 @@ namespace Entitas.SourceGenerator.CodeGeneration
 }
 ";
 
-        public override CodeGenFile[] Generate(CodeGeneratorData[] data) => data
-            .OfType<ComponentData>()
-            .Where(d => d.ShouldGenerateIndex())
-            .SelectMany(generate)
-            .ToArray();
-
-        CodeGenFile[] generate(ComponentData data) => data
-            .GetContextNames()
-            .Select(context => generate(context, data))
-            .ToArray();
-
-        CodeGenFile generate(string contextName, ComponentData data)
+        public override CodeGenFile[] Generate(CodeGeneratorData[] data)
         {
+            var excludedByDefault = data.GetExcludedByDefault();
+            return data
+                .OfType<ComponentData>()
+                .Where(d => d.ShouldGenerateIndex())
+                .SelectMany(d => generate(d, excludedByDefault))
+                .ToArray();
+        }
+
+        CodeGenFile[] generate(ComponentData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault) => data
+            .GetContextNames()
+            .Select(context => generate(context, data, excludedByDefault))
+            .ToArray();
+
+        CodeGenFile generate(string contextName, ComponentData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault)
+        {
+            var excludeByDefault = excludedByDefault.TryGetValue(contextName, out var excluded)
+                ? $"\n                matcher.ExcludeByDefault({contextName}{CodeGeneratorExtensions.LOOKUP}.{excluded});"
+                : "";
+
             var fileContent = TEMPLATE
+                .Replace("${excludeByDefault}", excludeByDefault)
                 .Replace("${componentNames}", $"{contextName}{CodeGeneratorExtensions.LOOKUP}.componentNames")
                 .Replace(data, contextName);
 

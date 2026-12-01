@@ -59,6 +59,15 @@ namespace Entitas.SourceGenerator.CodeGeneration
         public const string CONTEXT_NAME = "Context.Name";
         public static string GetContextName(this ContextData data) => (string)data[CONTEXT_NAME];
         public static void SetContextName(this ContextData data, string contextName) => data[CONTEXT_NAME] = contextName;
+
+        public const string CONTEXT_EXCLUDED_BY_DEFAULT = "Context.ExcludedByDefault";
+
+        /// <summary>The component this context's matchers leave out by default, or null.</summary>
+        public static string? GetExcludedByDefault(this ContextData data) =>
+            data.TryGetValue(CONTEXT_EXCLUDED_BY_DEFAULT, out var value) ? (string)value : null;
+
+        public static void SetExcludedByDefault(this ContextData data, string componentName) =>
+            data[CONTEXT_EXCLUDED_BY_DEFAULT] = componentName;
     }
 
     public static class EntityIndexDataExtensions

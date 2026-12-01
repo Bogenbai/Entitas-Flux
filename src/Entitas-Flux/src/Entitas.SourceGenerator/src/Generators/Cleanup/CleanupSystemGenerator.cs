@@ -17,7 +17,7 @@ public sealed class Destroy${ComponentName}${SystemType} : ICleanupSystem {
     readonly List<${EntityType}> _buffer = new List<${EntityType}>();
 
     public Destroy${ComponentName}${SystemType}(Contexts contexts) {
-        _group = contexts.${contextName}.GetGroup(${MatcherType}.${ComponentName});
+        _group = contexts.${contextName}.GetGroup(${Matcher});
     }
 
     public void Cleanup() {
@@ -38,7 +38,7 @@ public sealed class Remove${ComponentName}${SystemType} : ICleanupSystem {
     readonly List<${EntityType}> _buffer = new List<${EntityType}>();
 
     public Remove${ComponentName}${SystemType}(Contexts contexts) {
-        _group = contexts.${contextName}.GetGroup(${MatcherType}.${ComponentName});
+        _group = contexts.${contextName}.GetGroup(${Matcher});
     }
 
     public void Cleanup() {
@@ -49,23 +49,28 @@ public sealed class Remove${ComponentName}${SystemType} : ICleanupSystem {
 }
 ";
 
-        public override CodeGenFile[] Generate(CodeGeneratorData[] data) => data
-            .OfType<CleanupData>()
-            .SelectMany(generate)
-            .ToArray();
+        public override CodeGenFile[] Generate(CodeGeneratorData[] data)
+        {
+            var excludedByDefault = data.GetExcludedByDefault();
+            return data
+                .OfType<CleanupData>()
+                .SelectMany(d => generate(d, excludedByDefault))
+                .ToArray();
+        }
 
-        CodeGenFile[] generate(CleanupData data) => data
+        CodeGenFile[] generate(CleanupData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault) => data
             .componentData.GetContextNames()
-            .Select(contextName => generate(contextName, data))
+            .Select(contextName => generate(contextName, data, excludedByDefault))
             .ToArray();
 
-        CodeGenFile generate(string contextName, CleanupData data)
+        CodeGenFile generate(string contextName, CleanupData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault)
         {
             var template = data.cleanupMode == CleanupMode.DestroyEntity
                 ? DESTROY_ENTITY_TEMPLATE
                 : REMOVE_COMPONENT_TEMPLATE;
 
             var fileContent = template
+                .Replace("${Matcher}", "${MatcherType}.${ComponentName}".IncludeExcluded(excludedByDefault, contextName))
                 .Replace("${SystemType}", contextName.AddSystemSuffix())
                 .Replace("${EntityType}", contextName.AddEntitySuffix())
                 .Replace("${MatcherType}", contextName.AddMatcherSuffix())

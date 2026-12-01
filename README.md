@@ -112,6 +112,30 @@ In ECS, systems never call each other. One adds a request, another picks it up a
 
 → [ECS graph](https://github.com/Bogenbai/Entitas-Flux/wiki/ECS-Graph) · [Commands](https://github.com/Bogenbai/Entitas-Flux/wiki/ECS-Graph-Commands) · [For AI assistants](https://github.com/Bogenbai/Entitas-Flux/wiki/ECS-Graph-for-AI-Assistants)
 
+### Leaving disabled entities out of every group
+
+Name a flag component on the context, and every generated matcher of that context leaves out
+entities that have it:
+
+```csharp
+[assembly: ContextDefinition("Game", ExcludeByDefault = "Disabled")]
+
+[Game] public sealed class DisabledComponent : IComponent { }
+```
+
+`game.GetGroup(GameMatcher.AllOf(GameMatcher.Enemy))`, `GameMatcher.Enemy` alone, `AnyOf`,
+collectors and reactive systems now skip disabled entities — gameplay code is right without
+remembering a `NoneOf`. Code that must see them opts in:
+
+```csharp
+game.GetGroup(GameMatcher.AllOf(GameMatcher.Enemy).IncludeExcluded()); // every enemy
+game.GetGroup(GameMatcher.AllOf(GameMatcher.Enemy, GameMatcher.Disabled)); // naming it includes it
+```
+
+Generated cleanup systems and entity indices always include them. Disabling or enabling an
+entity moves it out of or into groups, which fires `Removed`/`Added` collectors. A matcher made
+with `Matcher<GameEntity>.AllOf(…)` directly bypasses the rule.
+
 ### Defines
 `ENTITAS_DISABLE_REACTIVITY` partially disables Entitas' default reactivity, for a small performance boost.  
 `ENTITAS_HIDE_STANDARD_MEMBERS` hides the standard lowercase members of atomic components.

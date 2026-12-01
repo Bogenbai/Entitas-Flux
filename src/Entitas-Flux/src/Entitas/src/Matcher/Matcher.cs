@@ -21,8 +21,7 @@ namespace Entitas
         IAnyOfMatcher<TEntity> IAllOfMatcher<TEntity>.AnyOf(params int[] indices)
         {
             _anyOfIndices = distinctIndices(indices);
-            _indices = null;
-            _isHashCached = false;
+            applyDefaultExclusion();
             return this;
         }
 
@@ -31,9 +30,8 @@ namespace Entitas
 
         public INoneOfMatcher<TEntity> NoneOf(params int[] indices)
         {
-            _noneOfIndices = distinctIndices(indices);
-            _indices = null;
-            _isHashCached = false;
+            _explicitNoneOfIndices = distinctIndices(indices);
+            applyDefaultExclusion();
             return this;
         }
 
