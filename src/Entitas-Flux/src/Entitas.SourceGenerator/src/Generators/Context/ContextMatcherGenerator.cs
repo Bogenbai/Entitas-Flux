@@ -28,6 +28,27 @@ namespace Entitas.SourceGenerator.CodeGeneration
 }
 ";
 
+        const string EXCLUDING_TEMPLATE =
+            @"public sealed partial class ${MatcherType} {
+
+    public static Entitas.IAllOfMatcher<${EntityType}> AllOf(params int[] indices) {
+        return ((Entitas.Matcher<${EntityType}>)Entitas.Matcher<${EntityType}>.AllOf(indices)).ExcludeByDefault(${Excluded});
+    }
+
+    public static Entitas.IAllOfMatcher<${EntityType}> AllOf(params Entitas.IMatcher<${EntityType}>[] matchers) {
+          return ((Entitas.Matcher<${EntityType}>)Entitas.Matcher<${EntityType}>.AllOf(matchers)).ExcludeByDefault(${Excluded});
+    }
+
+    public static Entitas.IAnyOfMatcher<${EntityType}> AnyOf(params int[] indices) {
+          return ((Entitas.Matcher<${EntityType}>)Entitas.Matcher<${EntityType}>.AnyOf(indices)).ExcludeByDefault(${Excluded});
+    }
+
+    public static Entitas.IAnyOfMatcher<${EntityType}> AnyOf(params Entitas.IMatcher<${EntityType}>[] matchers) {
+          return ((Entitas.Matcher<${EntityType}>)Entitas.Matcher<${EntityType}>.AnyOf(matchers)).ExcludeByDefault(${Excluded});
+    }
+}
+";
+
         public override CodeGenFile[] Generate(CodeGeneratorData[] data) => data
             .OfType<ContextData>()
             .Select(generate)
@@ -36,10 +57,17 @@ namespace Entitas.SourceGenerator.CodeGeneration
         CodeGenFile generate(ContextData data)
         {
             var contextName = data.GetContextName();
+            var excluded = data.GetExcludedByDefault();
+            var content = excluded == null
+                ? TEMPLATE.Replace(contextName)
+                : EXCLUDING_TEMPLATE
+                    .Replace("${Excluded}", $"{contextName}{CodeGeneratorExtensions.LOOKUP}.{excluded}")
+                    .Replace(contextName);
+
             return new CodeGenFile(
                 contextName + Path.DirectorySeparatorChar +
                 contextName.AddMatcherSuffix() + ".cs",
-                TEMPLATE.Replace(contextName),
+                content,
                 GetType().FullName
             );
         }

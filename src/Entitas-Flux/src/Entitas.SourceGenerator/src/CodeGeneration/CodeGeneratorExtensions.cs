@@ -20,6 +20,22 @@ namespace Entitas.SourceGenerator.CodeGeneration
     {
         public const string LOOKUP = "ComponentsLookup";
 
+        /// <summary>Context name → the component its matchers leave out by default
+        /// (<c>ContextDefinition(…, ExcludeByDefault = "…")</c>); contexts without one are absent.</summary>
+        public static System.Collections.Generic.Dictionary<string, string> GetExcludedByDefault(this CodeGeneratorData[] data) => data
+            .OfType<ContextData>()
+            .Where(context => context.GetExcludedByDefault() != null)
+            .ToDictionary(context => context.GetContextName(), context => context.GetExcludedByDefault()!);
+
+        /// <summary>Wraps a matcher expression in <c>IncludeExcluded</c> when the context excludes by default:
+        /// for generated machinery (cleanup systems, entity indices) that must see every entity.</summary>
+        public static string IncludeExcluded(
+            this string matcherExpression,
+            System.Collections.Generic.Dictionary<string, string> excludedByDefault,
+            string contextName) => excludedByDefault.ContainsKey(contextName)
+            ? $"Entitas.MatcherExclusion.IncludeExcluded({matcherExpression})"
+            : matcherExpression;
+
         const string KEYWORD_PREFIX = "@";
 
         [System.ThreadStatic] public static bool ignoreNamespaces;

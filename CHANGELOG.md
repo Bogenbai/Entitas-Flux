@@ -12,6 +12,18 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 ## [Unreleased]
 
 ### Added
+- **Exclude-by-default: `ContextDefinition("Game", ExcludeByDefault = "Disabled")`.** Names a
+  component of the context (usually a flag) that every generated matcher leaves out:
+  `GameMatcher.AllOf/AnyOf` and each component matcher (`GameMatcher.Enemy`) add
+  `NoneOf(Disabled)`, so groups, collectors and reactive systems skip disabled entities without
+  each matcher saying so. A matcher that names the component in its AllOf or AnyOf keeps it, and
+  `.IncludeExcluded()` gives a copy without the exclusion for code that must see every entity
+  (the shared `GameMatcher.X` instances are never changed). Generated cleanup systems
+  (`[Cleanup]`, `XChanged` removal) and entity indices include excluded entities, so a fact is
+  still cleaned and `GetEntityWith…` still finds them. Entities entering or leaving a group when
+  the flag changes trigger `Added`/`Removed` collectors like any other change. Compile time
+  only: no reflection, and the runtime cost is one more index in the NoneOf test. Matchers built
+  with `Matcher<T>.AllOf` directly are untouched. Without the option the output is unchanged.
 - **The CLIs read plain .NET projects, not only Unity's.** `entitas-graph`, `entitas-gen` and
   `entitas-rename` read a csproj through `ProjectLoader`, which only understood Unity's: every
   file and reference listed, Entitas as a `HintPath`. An SDK-style project that gets its files

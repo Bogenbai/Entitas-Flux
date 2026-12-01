@@ -17,7 +17,7 @@ public sealed class Remove${ComponentName}Changed${SystemType} : ICleanupSystem 
     readonly List<${EntityType}> _buffer = new List<${EntityType}>(8);
 
     public Remove${ComponentName}Changed${SystemType}(Contexts contexts) {
-        _group = contexts.${contextName}.GetGroup(${MatcherType}.${ComponentName}Changed);
+        _group = contexts.${contextName}.GetGroup(${Matcher});
     }
 
     public void Cleanup() {
@@ -28,20 +28,25 @@ public sealed class Remove${ComponentName}Changed${SystemType} : ICleanupSystem 
 }
 ";
 
-        public override CodeGenFile[] Generate(CodeGeneratorData[] data) => data
-            .OfType<WatchedCleanupData>()
-            .SelectMany(Generate)
-            .ToArray();
+        public override CodeGenFile[] Generate(CodeGeneratorData[] data)
+        {
+            var excludedByDefault = data.GetExcludedByDefault();
+            return data
+                .OfType<WatchedCleanupData>()
+                .SelectMany(d => Generate(d, excludedByDefault))
+                .ToArray();
+        }
 
-        CodeGenFile[] Generate(WatchedCleanupData data) => data
+        CodeGenFile[] Generate(WatchedCleanupData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault) => data
             .componentData
             .GetContextNames()
-            .Select(ctx => Generate(ctx, data.componentData))
+            .Select(ctx => Generate(ctx, data.componentData, excludedByDefault))
             .ToArray();
 
-        CodeGenFile Generate(string contextName, ComponentData data)
+        CodeGenFile Generate(string contextName, ComponentData data, System.Collections.Generic.Dictionary<string, string> excludedByDefault)
         {
             var fileContent = TEMPLATE
+                .Replace("${Matcher}", "${MatcherType}.${ComponentName}Changed".IncludeExcluded(excludedByDefault, contextName))
                 .Replace("${SystemType}", contextName.AddSystemSuffix())
                 .Replace("${EntityType}", contextName.AddEntitySuffix())
                 .Replace("${MatcherType}", contextName.AddMatcherSuffix())

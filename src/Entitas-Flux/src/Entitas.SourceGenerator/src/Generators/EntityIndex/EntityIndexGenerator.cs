@@ -29,7 +29,7 @@ ${getIndices}
         const string ADD_INDEX_TEMPLATE =
             @"        ${contextName}.AddEntityIndex(new ${IndexType}<${ContextName}Entity, ${KeyType}>(
             ${IndexName},
-            ${contextName}.GetGroup(${ContextName}Matcher.${Matcher}),
+            ${contextName}.GetGroup(${GroupMatcher}),
             (e, c) => ((${ComponentType})c).${MemberName}));";
 
         const string ADD_CUSTOM_INDEX_TEMPLATE =
@@ -51,6 +51,8 @@ ${getIndices}
     }
 ";
 
+        System.Collections.Generic.Dictionary<string, string> _excludedByDefault = new System.Collections.Generic.Dictionary<string, string>();
+
         public override CodeGenFile[] Generate(CodeGeneratorData[] data)
         {
             var entityIndexData = data
@@ -60,10 +62,10 @@ ${getIndices}
 
             return entityIndexData.Length == 0
                 ? Array.Empty<CodeGenFile>()
-                : generateEntityIndices(entityIndexData);
+                : generateEntityIndices(entityIndexData, data);
         }
 
-        CodeGenFile[] generateEntityIndices(EntityIndexData[] data)
+        CodeGenFile[] generateEntityIndices(EntityIndexData[] data, CodeGeneratorData[] allData)
         {
             var indexConstants = string.Join("\n", data
                 .Select(d => INDEX_CONSTANTS_TEMPLATE
@@ -72,6 +74,7 @@ ${getIndices}
                         : d.GetEntityIndexName()))
                 .Distinct());
 
+            _excludedByDefault = allData.GetExcludedByDefault();
             var addIndices = string.Join("\n\n", data
                 .Select(generateAddMethods));
 
@@ -109,6 +112,7 @@ ${getIndices}
             .Replace("${IndexType}", data.GetEntityIndexType());
 
         string generateMethods(EntityIndexData data, string contextName) => ADD_INDEX_TEMPLATE
+            .Replace("${GroupMatcher}", "${ContextName}Matcher.${Matcher}".IncludeExcluded(_excludedByDefault, contextName))
             .Replace("${contextName}", contextName.ToLowerFirst())
             .Replace("${ContextName}", contextName)
             .Replace("${IndexName}", data.GetHasMultiple()

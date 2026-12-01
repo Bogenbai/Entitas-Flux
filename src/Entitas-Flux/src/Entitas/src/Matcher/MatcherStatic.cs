@@ -55,11 +55,11 @@ namespace Entitas
             var indices = new int[matchers.Length];
             for (var i = 0; i < matchers.Length; i++)
             {
-                var matcher = matchers[i];
-                if (matcher.indices.Length != 1)
-                    throw new MatcherException(matcher.indices.Length);
+                var matcherIndices = matchers[i] is Matcher<TEntity> matcher ? matcher.ownIndices : matchers[i].indices;
+                if (matcherIndices.Length != 1)
+                    throw new MatcherException(matcherIndices.Length);
 
-                indices[i] = matcher.indices[0];
+                indices[i] = matcherIndices[0];
             }
 
             return indices;

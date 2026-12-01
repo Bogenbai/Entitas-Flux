@@ -54,10 +54,13 @@ namespace Entitas.SourceGenerator.Discovery
             var components = new ComponentDataProvider(types, resolver, ignoreNamespaces).GetData();
 
             var contexts = resolver.ContextNames
-                .Select(name =>
+                .Select((name, index) =>
                 {
                     var data = new ContextData();
                     data.SetContextName(name);
+                    if (resolver.ExcludedByDefault[index].Length > 0)
+                        data.SetExcludedByDefault(resolver.ExcludedByDefault[index]);
+
                     return data;
                 })
                 .ToArray();

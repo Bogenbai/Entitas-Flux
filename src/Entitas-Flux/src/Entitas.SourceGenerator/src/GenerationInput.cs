@@ -117,7 +117,7 @@ namespace Entitas.SourceGenerator
                     .OrderBy(snapshot => snapshot.FullName, StringComparer.Ordinal)
                     .ToArray();
 
-                var resolver = new ContextResolver(config.ContextNames);
+                var resolver = new ContextResolver(config.ContextNames, config.ExcludedByDefault);
                 var result = EntitasDiscovery.Discover(types, resolver, config.Options.IgnoreNamespaces);
 
                 var data = new List<CodeGeneratorData>();
@@ -258,12 +258,21 @@ namespace Entitas.SourceGenerator
         /// <summary>See <see cref="GenerationInput.PostConstructors"/>.</summary>
         public string[] PostConstructors { get; }
 
-        public GenerationConfig(bool enabled, string[] contextNames, EntitasGenerationOptions options, string[]? postConstructors = null)
+        /// <summary>See <see cref="ContextResolver.ExcludedByDefault"/>.</summary>
+        public string[] ExcludedByDefault { get; }
+
+        public GenerationConfig(
+            bool enabled,
+            string[] contextNames,
+            EntitasGenerationOptions options,
+            string[]? postConstructors = null,
+            string[]? excludedByDefault = null)
         {
             Enabled = enabled;
             ContextNames = contextNames;
             Options = options;
             PostConstructors = postConstructors ?? new string[0];
+            ExcludedByDefault = excludedByDefault ?? contextNames.Select(_ => string.Empty).ToArray();
         }
 
         public static GenerationConfig From(Compilation compilation)
@@ -272,7 +281,8 @@ namespace Entitas.SourceGenerator
             if (compilation.GetTypeByMetadataName(WellKnownTypes.ComponentInterface) is null)
                 return Disabled;
 
-            var contextNames = ContextResolver.FromCompilation(compilation).ContextNames;
+            var resolver = ContextResolver.FromCompilation(compilation);
+            var contextNames = resolver.ContextNames;
             if (contextNames.Length == 0)
                 return Disabled;
 
@@ -281,7 +291,7 @@ namespace Entitas.SourceGenerator
                 ? DirectPostConstructors.Declared(compilation)
                 : new string[0];
 
-            return new GenerationConfig(true, contextNames, options, postConstructors);
+            return new GenerationConfig(true, contextNames, options, postConstructors, resolver.ExcludedByDefault);
         }
 
         public bool Equals(GenerationConfig? other) =>
@@ -289,7 +299,8 @@ namespace Entitas.SourceGenerator
             Enabled == other.Enabled &&
             ContextNames.SequenceEqual(other.ContextNames, StringComparer.Ordinal) &&
             Options.Equals(other.Options) &&
-            PostConstructors.SequenceEqual(other.PostConstructors, StringComparer.Ordinal);
+            PostConstructors.SequenceEqual(other.PostConstructors, StringComparer.Ordinal) &&
+            ExcludedByDefault.SequenceEqual(other.ExcludedByDefault, StringComparer.Ordinal);
 
         public override bool Equals(object? obj) => Equals(obj as GenerationConfig);
 
