@@ -125,9 +125,10 @@ namespace Entitas
 
         TEntity[] _entitiesCache;
         // The live part of _dense as an ICollection, for List.AddRange to Array.Copy from.
-        // ArraySegment is a struct and boxes on the way into AddRange; boxing once per
-        // membership change instead of once per call keeps GetEntities(buffer) allocation-free.
-        ICollection<TEntity> _denseView;
+        // A class made once per group and pointed at the storage on every call: an
+        // ArraySegment is a struct and boxed on the way into AddRange, 32 bytes every time
+        // the membership had changed since the last fill.
+        DenseView _denseView;
         TEntity _singleEntityCache;
         string _toStringCache;
 
@@ -201,7 +202,6 @@ namespace Entitas
                 if (added)
                 {
                     _entitiesCache = null;
-                    _denseView = null;
                     _singleEntityCache = null;
                     entity.Retain(this);
                 }
@@ -224,7 +224,6 @@ namespace Entitas
             if (removed)
             {
                 _entitiesCache = null;
-                _denseView = null;
                 _singleEntityCache = null;
                 entity.Release(this);
             }
@@ -238,7 +237,6 @@ namespace Entitas
             if (removed)
             {
                 _entitiesCache = null;
-                _denseView = null;
                 _singleEntityCache = null;
                 OnEntityRemoved?.Invoke(this, entity, index, component);
                 entity.Release(this);
@@ -276,8 +274,10 @@ namespace Entitas
             // AddRange sees an ICollection and does one Array.Copy, where adding the
             // entities one by one paid a capacity check, a bounds check and a version
             // bump per element — about ten times slower on the same data.
-            _denseView ??= new ArraySegment<TEntity>(_dense, 0, _count);
+            _denseView ??= new DenseView();
+            _denseView.Set(_dense, _count);
             buffer.AddRange(_denseView);
+            _denseView.Set(null, 0);
             return buffer;
         }
 
@@ -285,6 +285,43 @@ namespace Entitas
         // allocates an enumerator on every call, and this used to allocate nothing (it
         // handed back the HashSet itself).
         public IEnumerable<TEntity> AsEnumerable() => GetEntities();
+
+        // What List.AddRange needs from a collection: its Count and CopyTo, which is one
+        // Array.Copy. Nothing else is called on it, and it holds the storage only for
+        // the duration of a fill.
+        sealed class DenseView : ICollection<TEntity>
+        {
+            TEntity[] _items;
+            int _count;
+
+            public void Set(TEntity[] items, int count)
+            {
+                _items = items;
+                _count = count;
+            }
+
+            public int Count => _count;
+
+            public bool IsReadOnly => true;
+
+            public void CopyTo(TEntity[] array, int arrayIndex) => Array.Copy(_items, 0, array, arrayIndex, _count);
+
+            public bool Contains(TEntity item) => Array.IndexOf(_items, item, 0, _count) >= 0;
+
+            public void Add(TEntity item) => throw new NotSupportedException();
+
+            public void Clear() => throw new NotSupportedException();
+
+            public bool Remove(TEntity item) => throw new NotSupportedException();
+
+            public IEnumerator<TEntity> GetEnumerator()
+            {
+                for (var i = 0; i < _count; i++)
+                    yield return _items[i];
+            }
+
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        }
 
         public GroupEnumerator<TEntity> GetEnumerator() => new GroupEnumerator<TEntity>(_dense, _count);
 
