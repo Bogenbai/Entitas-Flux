@@ -42,6 +42,14 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   were generated in; your own must be public parameterless methods of `partial class
   Contexts`. Off by default: generated code is byte-identical unless you opt in.
 
+### Fixed
+- **`Group.GetEntities(buffer)` no longer allocates after the group's membership changed.**
+  The view of the group's storage that `List.AddRange` copies from was a boxed
+  `ArraySegment`, made again after every add or remove: 32 bytes on the first fill after
+  each change, so a system reading a group that other systems change every step (facts,
+  spawned entities) allocated every step. The view is now a small class made once per
+  group and pointed at the storage for each fill.
+
 ## [0.6.3] - 2026-11-24
 
 ### Fixed

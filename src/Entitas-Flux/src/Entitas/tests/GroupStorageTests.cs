@@ -196,8 +196,8 @@ public class GroupStorageTests
     public void FillingTheBufferDoesNotAllocate()
     {
         // The point of the buffered overload. The second fill of an unchanged group must
-        // not allocate: the boxed view of the storage is cached alongside the entity
-        // array, and the buffer already has the capacity.
+        // not allocate: the view of the storage is made once per group, and the buffer
+        // already has the capacity.
         var group = _context.GetGroup(_matcherA);
         for (var i = 0; i < 100; i++)
             CreateA();
@@ -208,5 +208,45 @@ public class GroupStorageTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         group.GetEntities(buffer);
         GC.GetAllocatedBytesForCurrentThread().Should().Be(before);
+    }
+
+    [Fact]
+    public void FillingTheBufferAfterTheGroupChangedDoesNotAllocate()
+    {
+        // A system that destroys or creates entities each step changes its groups'
+        // membership between fills. The view of the storage used to be a boxed
+        // ArraySegment made again after every change: 32 bytes per fill.
+        var group = _context.GetGroup(_matcherA);
+        for (var i = 0; i < 100; i++)
+            CreateA();
+
+        var buffer = new List<TestEntity>(200);
+        group.GetEntities(buffer);
+        var removed = buffer[0];
+        removed.RemoveComponentA();
+        removed.AddComponentA();
+        group.GetEntities(buffer);
+
+        // Measured around the fills only: adding and removing components is not the point.
+        long allocated = 0;
+        for (var i = 0; i < 10; i++)
+        {
+            var entity = buffer[i];
+            entity.RemoveComponentA();
+            allocated += Fill(group, buffer);
+            entity.AddComponentA();
+            allocated += Fill(group, buffer);
+        }
+
+        allocated.Should().Be(0);
+        buffer.Count.Should().Be(100);
+        buffer.Should().OnlyHaveUniqueItems();
+    }
+
+    static long Fill(IGroup<TestEntity> group, List<TestEntity> buffer)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        group.GetEntities(buffer);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 }
