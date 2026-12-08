@@ -49,7 +49,8 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   collection. Past 64 types the slots now come in pages of 16, made when a component of that page
   is first added (~1.2 KB an entity there, about a dozen components each); smaller contexts keep
   the dense array and its code path. Nothing public changed. Reading a component of a paged
-  entity costs about a nanosecond more (`ManyComponentTypesBenchmarks`).
+  entity costs about a nanosecond more (`ManyComponentTypesBenchmarks`). A destroyed entity
+  gives its pages back to a pool of its context, so reused entities allocate none once warm.
 - **Adding a component a group only excludes skips that group unless the entity is in it.** Such a
   component (a NoneOf) can only take an entity out, so `Context` no longer matches every group for
   it. With exclude-by-default the flag sits in every group's NoneOf, and setting it cost a match
