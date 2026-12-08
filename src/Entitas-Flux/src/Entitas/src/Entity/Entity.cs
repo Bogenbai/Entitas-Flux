@@ -79,7 +79,19 @@ namespace Entitas
         // the profiler showed eating a fifth of the time spent changing components.
         // Writing into a field of a struct element is a plain store with a write barrier
         // and no type check.
+        //
+        // A context with many component types (a big game has hundreds, most entities a
+        // dozen) would give every entity a slot per type, kilobytes each. So past
+        // DenseComponentLimit the slots come in _pages of PageSize, a page made when a
+        // component of it is first added, and _components stays null; smaller contexts keep
+        // the one dense array and never look at _pages.
         ComponentSlot[] _components;
+        ComponentSlot[][] _pages;
+
+        const int DenseComponentLimit = 64;
+        const int PageShift = 4;
+        const int PageSize = 1 << PageShift;
+        const int PageMask = PageSize - 1;
 
         // Dense, per-context index of this entity OBJECT — unlike creationIndex it is
         // assigned once and survives reuse, so it stays bounded by the peak number of
@@ -116,7 +128,16 @@ namespace Entitas
             Reactivate(creationIndex);
 
             _totalComponents = totalComponents;
-            _components = new ComponentSlot[totalComponents];
+            if (totalComponents <= DenseComponentLimit)
+            {
+                _components = new ComponentSlot[totalComponents];
+                _pages = null;
+            }
+            else
+            {
+                _components = null;
+                _pages = new ComponentSlot[(totalComponents + PageMask) >> PageShift][];
+            }
             _activeComponentIndices = new int[8];
             _activeComponentCount = 0;
             _componentPools = componentPools;
@@ -124,6 +145,56 @@ namespace Entitas
             _denseIndex = _fallbackDenseIndexCounter++;
             _contextInfo = contextInfo ?? createDefaultContextInfo();
             _aerc = aerc ?? new SafeAERC(this);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        IComponent componentAt(int index)
+        {
+            var components = _components;
+            if (components != null)
+                return components[index].Value;
+
+            var page = _pages[index >> PageShift];
+            if (page == null)
+                return checkUnmadePage(index);
+
+            return page[index & PageMask].Value;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        IComponent checkUnmadePage(int index)
+        {
+            if ((uint)index >= (uint)_totalComponents)
+                throw new IndexOutOfRangeException();
+
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        ref ComponentSlot slotAt(int index)
+        {
+            var components = _components;
+            if (components != null)
+                return ref components[index];
+
+            return ref _pages[index >> PageShift][index & PageMask];
+        }
+
+        ref ComponentSlot slotForNewComponent(int index)
+        {
+            var components = _components;
+            if (components != null)
+                return ref components[index];
+
+            var pageIndex = index >> PageShift;
+            var page = _pages[pageIndex];
+            if (page == null)
+            {
+                page = new ComponentSlot[Math.Min(PageSize, _totalComponents - (pageIndex << PageShift))];
+                _pages[pageIndex] = page;
+            }
+
+            return ref page[index & PageMask];
         }
 
         ContextInfo createDefaultContextInfo()
@@ -163,7 +234,7 @@ namespace Entitas
                     "You should check if an entity already has the component before adding it or use entity.ReplaceComponent()."
                 );
 
-            _components[index].Value = component;
+            slotForNewComponent(index).Value = component;
             if (_activeComponentCount == _activeComponentIndices.Length)
                 Array.Resize(ref _activeComponentIndices, _activeComponentCount << 1);
             _activeComponentIndices[_activeComponentCount++] = index;
@@ -210,10 +281,11 @@ namespace Entitas
             // TODO VD PERFORMANCE
             // _toStringCache = null;
 
-            var previousComponent = _components[index].Value;
+            ref var slot = ref slotAt(index);
+            var previousComponent = slot.Value;
             if (replacement != previousComponent)
             {
-                _components[index].Value = replacement;
+                slot.Value = replacement;
                 _componentsCache = null;
                 if (replacement != null)
                 {
@@ -254,7 +326,7 @@ namespace Entitas
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public IComponent GetComponent(int index)
         {
-            var component = _components[index].Value;
+            var component = componentAt(index);
             if (component == null)
                 throw getDoesNotHaveComponentException(index);
 
@@ -273,9 +345,9 @@ namespace Entitas
             if (_componentsCache == null)
             {
                 _componentBuffer ??= new List<IComponent>();
-                for (var i = 0; i < _components.Length; i++)
+                for (var i = 0; i < _totalComponents; i++)
                 {
-                    var component = _components[i].Value;
+                    var component = componentAt(i);
                     if (component != null)
                         _componentBuffer.Add(component);
                 }
@@ -293,8 +365,8 @@ namespace Entitas
             if (_componentIndicesCache == null)
             {
                 _indexBuffer ??= new List<int>();
-                for (var i = 0; i < _components.Length; i++)
-                    if (_components[i].Value != null)
+                for (var i = 0; i < _totalComponents; i++)
+                    if (componentAt(i) != null)
                         _indexBuffer.Add(i);
 
                 _componentIndicesCache = _indexBuffer.ToArray();
@@ -307,7 +379,7 @@ namespace Entitas
         /// Determines whether this entity has a component
         /// at the specified index.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool HasComponent(int index) => _components[index].Value != null;
+        public bool HasComponent(int index) => componentAt(index) != null;
 
         /// Determines whether this entity has components
         /// at all the specified indices.
@@ -315,7 +387,7 @@ namespace Entitas
         public bool HasComponents(int[] indices)
         {
             for (var i = 0; i < indices.Length; i++)
-                if (_components[indices[i]].Value == null)
+                if (componentAt(indices[i]) == null)
                     return false;
 
             return true;
@@ -327,7 +399,7 @@ namespace Entitas
         public bool HasAnyComponent(int[] indices)
         {
             for (var i = 0; i < indices.Length; i++)
-                if (_components[indices[i]].Value != null)
+                if (componentAt(indices[i]) != null)
                     return true;
 
             return false;
