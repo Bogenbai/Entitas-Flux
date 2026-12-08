@@ -67,6 +67,8 @@ namespace Entitas
 
         readonly Dictionary<IMatcher<TEntity>, IGroup<TEntity>> _groups = new Dictionary<IMatcher<TEntity>, IGroup<TEntity>>();
         readonly List<IGroup<TEntity>>[] _groupsForIndex;
+        readonly List<bool>[] _excludedOnlyForIndex;
+        readonly List<IGroup<TEntity>>[] _includingGroupsForIndex;
         readonly ObjectPool<List<GroupChanged<TEntity>>> _groupChangedListPool;
 
         readonly Dictionary<string, IEntityIndex> _entityIndices;
@@ -107,6 +109,8 @@ namespace Entitas
             _entityFactory = entityFactory;
 
             _groupsForIndex = new List<IGroup<TEntity>>[totalComponents];
+            _excludedOnlyForIndex = new List<bool>[totalComponents];
+            _includingGroupsForIndex = new List<IGroup<TEntity>>[totalComponents];
             _componentPools = new Stack<IComponent>[totalComponents];
             _entityIndices = new Dictionary<string, IEntityIndex>();
             _groupChangedListPool = new ObjectPool<List<GroupChanged<TEntity>>>(
@@ -211,9 +215,21 @@ namespace Entitas
                 {
                     var index = matcher.indices[i];
                     if (_groupsForIndex[index] == null)
+                    {
                         _groupsForIndex[index] = new List<IGroup<TEntity>>();
+                        _excludedOnlyForIndex[index] = new List<bool>();
+                    }
 
+                    var excludedOnly = isExcludedOnly(matcher, index);
                     _groupsForIndex[index].Add(group);
+                    _excludedOnlyForIndex[index].Add(excludedOnly);
+                    if (!excludedOnly)
+                    {
+                        if (_includingGroupsForIndex[index] == null)
+                            _includingGroupsForIndex[index] = new List<IGroup<TEntity>>();
+
+                        _includingGroupsForIndex[index].Add(group);
+                    }
                 }
 
                 OnGroupCreated?.Invoke(this, group);
@@ -292,16 +308,44 @@ namespace Entitas
             return _contextInfo.name;
         }
 
+        // A component a group only excludes (NoneOf) can, when added, only take an entity out of that group, so
+        // groups that don't hold the entity are skipped. Exclude-by-default flags sit in every group's NoneOf, and
+        // matching each group for every entity that gets one made deactivating or loading inactive entities cost
+        // O(groups). An entity whose only component is the one just added is in no group yet, so only the groups
+        // that include that component are visited.
+        static bool isExcludedOnly(IMatcher<TEntity> matcher, int index)
+        {
+            if (!(matcher is ICompoundMatcher<TEntity> compound) || compound.noneOfIndices == null)
+                return false;
+
+            return Array.IndexOf(compound.noneOfIndices, index) >= 0
+                && (compound.allOfIndices == null || Array.IndexOf(compound.allOfIndices, index) < 0)
+                && (compound.anyOfIndices == null || Array.IndexOf(compound.anyOfIndices, index) < 0);
+        }
+
         void updateGroupsComponentAddedOrRemoved(IEntity entity, int index, IComponent component)
         {
             var groups = _groupsForIndex[index];
             if (groups != null)
             {
                 var tEntity = (TEntity)entity;
+                var excludedOnly = _excludedOnlyForIndex[index];
+                var added = entity.isEnabled && entity.HasComponent(index);
+                if (added && entity is Entity concrete && concrete.activeComponentCount == 1)
+                {
+                    groups = _includingGroupsForIndex[index];
+                    if (groups == null)
+                        return;
+
+                    excludedOnly = null;
+                }
 
                 if (groups.Count == 1)
                 {
                     var group = groups[0];
+                    if (added && excludedOnly != null && excludedOnly[0] && !group.ContainsEntity(tEntity))
+                        return;
+
                     var groupChanged = group.HandleEntity(tEntity);
                     groupChanged?.Invoke(group, tEntity, index, component);
                     return;
@@ -310,7 +354,10 @@ namespace Entitas
                 var events = _groupChangedListPool.Get();
 
                 for (var i = 0; i < groups.Count; i++)
-                    events.Add(groups[i].HandleEntity(tEntity));
+                {
+                    var group = groups[i];
+                    events.Add(added && excludedOnly != null && excludedOnly[i] && !group.ContainsEntity(tEntity) ? null : group.HandleEntity(tEntity));
+                }
 
                 for (var i = 0; i < events.Count; i++)
                     events[i]?.Invoke(groups[i], tEntity, index, component);

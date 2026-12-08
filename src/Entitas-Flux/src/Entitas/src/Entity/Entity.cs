@@ -99,6 +99,9 @@ namespace Entitas
         int[] _activeComponentIndices;
         int _activeComponentCount;
 
+        /// The number of components the entity has.
+        internal int activeComponentCount => _activeComponentCount;
+
         Stack<IComponent>[] _componentPools;
         ContextInfo _contextInfo;
         IAERC _aerc;

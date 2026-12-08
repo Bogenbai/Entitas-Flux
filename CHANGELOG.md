@@ -42,6 +42,14 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   were generated in; your own must be public parameterless methods of `partial class
   Contexts`. Off by default: generated code is byte-identical unless you opt in.
 
+### Performance
+- **Adding a component a group only excludes skips that group unless the entity is in it.** Such a
+  component (a NoneOf) can only take an entity out, so `Context` no longer matches every group for
+  it. With exclude-by-default the flag sits in every group's NoneOf, and setting it cost a match
+  per group (708 groups in a ported game: ~7 µs an entity). An entity's first component visits
+  only the groups that include it, since a componentless entity is in no group: a flag set on a
+  fresh entity before its other components now costs nothing.
+
 ### Fixed
 - **`Group.GetEntities(buffer)` no longer allocates after the group's membership changed.**
   The view of the group's storage that `List.AddRange` copies from was a boxed
