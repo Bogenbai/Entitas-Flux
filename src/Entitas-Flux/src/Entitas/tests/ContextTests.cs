@@ -640,6 +640,37 @@ namespace Entitas.Tests
         }
 
         [Fact]
+        public void AddingAComponentAGroupOnlyExcludesTakesTheEntityOutAndNeverAddsOne()
+        {
+            var group = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentB).NoneOf(CID.ComponentA));
+            var member = _context.CreateEntity();
+            member.AddComponentB();
+            var outsider = _context.CreateEntity();
+            var removed = 0;
+            group.OnEntityRemoved += delegate { removed++; };
+            group.OnEntityAdded += delegate { throw new Exception("group.OnEntityAdded"); };
+
+            outsider.AddComponentA();
+            member.AddComponentA();
+
+            group.count.Should().Be(0);
+            removed.Should().Be(1);
+        }
+
+        [Fact]
+        public void RemovingAComponentAGroupOnlyExcludesPutsTheEntityBack()
+        {
+            var group = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentB).NoneOf(CID.ComponentA));
+            var e = _context.CreateEntity();
+            e.AddComponentA();
+            e.AddComponentB();
+
+            e.RemoveComponentA();
+
+            group.GetEntities().Should().ContainSingle().Which.Should().BeSameAs(e);
+        }
+
+        [Fact]
         public void DispatchesOnEntityAddedEventsAfterAllGroupsAreUpdated()
         {
             var groupAB = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA, CID.ComponentB));
