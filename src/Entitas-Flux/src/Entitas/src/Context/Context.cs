@@ -205,7 +205,8 @@ namespace Entitas
             if (!_groups.TryGetValue(matcher, out var group))
             {
                 group = new Group<TEntity>(matcher);
-                var entities = GetEntities();
+                var source = findSmallestSuperset(matcher);
+                var entities = source != null ? source.GetEntities() : GetEntities();
                 for (var i = 0; i < entities.Length; i++)
                     group.HandleEntitySilently(entities[i]);
 
@@ -236,6 +237,58 @@ namespace Entitas
             }
 
             return group;
+        }
+
+        /// The smallest existing group that holds every entity <paramref name="matcher"/> can match (its AllOf a subset of
+        /// the matcher's, its NoneOf a subset of the matcher's, no AnyOf), so a new group is filled from it instead of
+        /// from every entity of the context; null when there is none.
+        IGroup<TEntity> findSmallestSuperset(IMatcher<TEntity> matcher)
+        {
+            if (!(matcher is ICompoundMatcher<TEntity> compound) || compound.allOfIndices == null)
+                return null;
+
+            IGroup<TEntity> best = null;
+            var allOf = compound.allOfIndices;
+            for (var i = 0; i < allOf.Length; i++)
+            {
+                var candidates = _includingGroupsForIndex[allOf[i]];
+                if (candidates == null)
+                    continue;
+
+                for (var j = 0; j < candidates.Count; j++)
+                {
+                    var candidate = candidates[j];
+                    if ((best == null || candidate.count < best.count) && contains(candidate.matcher, compound))
+                        best = candidate;
+                }
+            }
+
+            return best;
+        }
+
+        static bool contains(IMatcher<TEntity> outer, ICompoundMatcher<TEntity> inner)
+        {
+            if (!(outer is ICompoundMatcher<TEntity> compound) || compound.anyOfIndices != null || compound.allOfIndices == null)
+                return false;
+
+            return isSubset(compound.allOfIndices, inner.allOfIndices) && isSubset(compound.noneOfIndices, inner.noneOfIndices);
+        }
+
+        static bool isSubset(int[] subset, int[] set)
+        {
+            if (subset == null || subset.Length == 0)
+                return true;
+
+            if (set == null)
+                return false;
+
+            for (var i = 0; i < subset.Length; i++)
+            {
+                if (System.Array.IndexOf(set, subset[i]) < 0)
+                    return false;
+            }
+
+            return true;
         }
 
         /// Adds the IEntityIndex for the specified name.

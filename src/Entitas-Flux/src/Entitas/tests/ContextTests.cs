@@ -334,6 +334,38 @@ namespace Entitas.Tests
         }
 
         [Fact]
+        public void ANewGroupFilledFromANarrowerExistingGroupHoldsExactlyItsEntities()
+        {
+            var ab = _context.CreateEntity().AddComponentA().AddComponentB();
+            var abc = _context.CreateEntity().AddComponentA().AddComponentB().AddComponentC();
+            _context.CreateEntity().AddComponentB();
+            _context.CreateEntity().AddComponentA().AddComponentC();
+            _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA));
+            _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA, CID.ComponentB));
+
+            var withoutC = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA, CID.ComponentB).NoneOf(CID.ComponentC));
+            var withC = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA, CID.ComponentB, CID.ComponentC));
+
+            withoutC.GetEntities().Should().BeEquivalentTo(new[] { ab });
+            withC.GetEntities().Should().BeEquivalentTo(new[] { abc });
+        }
+
+        [Fact]
+        public void AGroupWithAnExclusionIsNeverTheSourceOfOneWithout()
+        {
+            _context.CreateEntity().AddComponentA().AddComponentB();
+            var a = _context.CreateEntity().AddComponentA();
+            _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA).NoneOf(CID.ComponentB));
+
+            var all = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA));
+            var anyAorC = _context.GetGroup(Matcher<TestEntity>.AllOf(CID.ComponentA).AnyOf(CID.ComponentB, CID.ComponentC));
+
+            all.count.Should().Be(2);
+            anyAorC.count.Should().Be(1);
+            all.GetEntities().Should().Contain(a);
+        }
+
+        [Fact]
         public void DoesNotDispatchOnGroupCreatedWhenGroupAlreadyExists()
         {
             _context.GetGroup(Matcher<TestEntity>.AllOf(0));
