@@ -43,6 +43,13 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   Contexts`. Off by default: generated code is byte-identical unless you opt in.
 
 ### Performance
+- **Entities of contexts with many component types keep their components in pages.** An
+  entity held a slot for every component type of its context; with the 970 types of a ported
+  game each new entity allocated ~7.8 KB, and making thousands at once was mostly garbage
+  collection. Past 64 types the slots now come in pages of 16, made when a component of that page
+  is first added (~1.2 KB an entity there, about a dozen components each); smaller contexts keep
+  the dense array and its code path. Nothing public changed. Reading a component of a paged
+  entity costs about a nanosecond more (`ManyComponentTypesBenchmarks`).
 - **Adding a component a group only excludes skips that group unless the entity is in it.** Such a
   component (a NoneOf) can only take an entity out, so `Context` no longer matches every group for
   it. With exclude-by-default the flag sits in every group's NoneOf, and setting it cost a match
