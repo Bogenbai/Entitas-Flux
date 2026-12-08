@@ -84,9 +84,15 @@ namespace Entitas
         // dozen) would give every entity a slot per type, kilobytes each. So past
         // DenseComponentLimit the slots come in _pages of PageSize, a page made when a
         // component of it is first added, and _components stays null; smaller contexts keep
-        // the one dense array and never look at _pages.
+        // the one dense array and never look at _pages. A destroyed entity gives its full
+        // pages back to a pool its context's entities share (keyed by the context's component
+        // pools), so reusing entities allocates no pages once the pool holds enough.
         ComponentSlot[] _components;
         ComponentSlot[][] _pages;
+        Stack<ComponentSlot[]> _pagePool;
+
+        static readonly ConditionalWeakTable<Stack<IComponent>[], Stack<ComponentSlot[]>> _pagePools =
+            new ConditionalWeakTable<Stack<IComponent>[], Stack<ComponentSlot[]>>();
 
         const int DenseComponentLimit = 64;
         const int PageShift = 4;
@@ -137,6 +143,7 @@ namespace Entitas
             {
                 _components = null;
                 _pages = new ComponentSlot[(totalComponents + PageMask) >> PageShift][];
+                _pagePool = componentPools == null ? new Stack<ComponentSlot[]>() : _pagePools.GetValue(componentPools, _ => new Stack<ComponentSlot[]>());
             }
             _activeComponentIndices = new int[8];
             _activeComponentCount = 0;
@@ -190,7 +197,8 @@ namespace Entitas
             var page = _pages[pageIndex];
             if (page == null)
             {
-                page = new ComponentSlot[Math.Min(PageSize, _totalComponents - (pageIndex << PageShift))];
+                var length = Math.Min(PageSize, _totalComponents - (pageIndex << PageShift));
+                page = length == PageSize && _pagePool.Count > 0 ? _pagePool.Pop() : new ComponentSlot[length];
                 _pages[pageIndex] = page;
             }
 
@@ -498,10 +506,27 @@ namespace Entitas
         {
             _isEnabled = false;
             RemoveAllComponents();
+            returnPages();
             OnComponentAdded = null;
             OnComponentReplaced = null;
             OnComponentRemoved = null;
             OnDestroyEntity = null;
+        }
+
+        void returnPages()
+        {
+            if (_pages == null)
+                return;
+
+            for (var i = 0; i < _pages.Length; i++)
+            {
+                var page = _pages[i];
+                if (page == null || page.Length != PageSize)
+                    continue;
+
+                _pagePool.Push(page);
+                _pages[i] = null;
+            }
         }
 
         // Do not call this method manually. This method is called by the context.

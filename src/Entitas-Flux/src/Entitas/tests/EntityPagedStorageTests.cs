@@ -80,4 +80,26 @@ public class EntityPagedStorageTests
         reused.GetComponentIndices().Should().BeEmpty();
         reused.HasComponent(140).Should().BeFalse();
     }
+
+    [Fact]
+    public void ReusingEntitiesAllocatesNoPagesOnceDestroyedOnesGaveThemBack()
+    {
+        long allocated = 0;
+
+        for (var round = 0; round < 4; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var first = _context.CreateEntity();
+            var second = _context.CreateEntity();
+            first.AddComponent(round % 2 == 0 ? 20 : 180, ComponentHolder);
+            second.AddComponent(round % 2 == 0 ? 100 : 260, ComponentHolder);
+            first.Destroy();
+            second.Destroy();
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        allocated.Should().Be(0);
+    }
+
+    static readonly IComponent ComponentHolder = new ComponentA();
 }
