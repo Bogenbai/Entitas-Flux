@@ -69,7 +69,9 @@ namespace Entitas
         readonly List<IGroup<TEntity>>[] _groupsForIndex;
         readonly List<bool>[] _excludedOnlyForIndex;
         readonly List<IGroup<TEntity>>[] _includingGroupsForIndex;
+        readonly ExcludingGroups[] _excludingGroupsForIndex;
         readonly ObjectPool<List<GroupChanged<TEntity>>> _groupChangedListPool;
+        readonly ObjectPool<List<PendingGroupEvent<TEntity>>> _pendingEventsPool;
 
         readonly Dictionary<string, IEntityIndex> _entityIndices;
 
@@ -111,10 +113,16 @@ namespace Entitas
             _groupsForIndex = new List<IGroup<TEntity>>[totalComponents];
             _excludedOnlyForIndex = new List<bool>[totalComponents];
             _includingGroupsForIndex = new List<IGroup<TEntity>>[totalComponents];
+            _excludingGroupsForIndex = new ExcludingGroups[totalComponents];
             _componentPools = new Stack<IComponent>[totalComponents];
             _entityIndices = new Dictionary<string, IEntityIndex>();
             _groupChangedListPool = new ObjectPool<List<GroupChanged<TEntity>>>(
                 () => new List<GroupChanged<TEntity>>(),
+                list => list.Clear()
+            );
+
+            _pendingEventsPool = new ObjectPool<List<PendingGroupEvent<TEntity>>>(
+                () => new List<PendingGroupEvent<TEntity>>(),
                 list => list.Clear()
             );
 
@@ -231,6 +239,8 @@ namespace Entitas
 
                         _includingGroupsForIndex[index].Add(group);
                     }
+
+                    indexExcludingGroups(index);
                 }
 
                 OnGroupCreated?.Invoke(this, group);
@@ -376,6 +386,70 @@ namespace Entitas
                 && (compound.anyOfIndices == null || Array.IndexOf(compound.anyOfIndices, index) < 0);
         }
 
+        // Keeps the index's ExcludingGroups up to date with the group just added to its list; made once there are enough
+        // groups for it to pay.
+        void indexExcludingGroups(int index)
+        {
+            var groups = _groupsForIndex[index];
+            if (groups.Count < ExcludingGroups.MinimumGroups)
+                return;
+
+            var excluding = _excludingGroupsForIndex[index];
+            var first = groups.Count - 1;
+            if (excluding == null)
+            {
+                excluding = _excludingGroupsForIndex[index] = new ExcludingGroups(_totalComponents);
+                first = 0;
+            }
+
+            for (var i = first; i < groups.Count; i++)
+            {
+                var compound = groups[i].matcher as ICompoundMatcher<TEntity>;
+                excluding.Add(i, compound?.allOfIndices, compound?.anyOfIndices, _excludedOnlyForIndex[index][i]);
+            }
+        }
+
+        // What updateGroupsComponentAddedOrRemoved does, visiting only the groups the entity's components can put it in.
+        // Every group is brought up to date first, then the events are raised in the order the groups were made.
+        void updateOwnGroups(ExcludingGroups excluding, Entity concrete, int index, IComponent component, bool added)
+        {
+            var groups = _groupsForIndex[index];
+            var entity = (TEntity)(IEntity)concrete;
+            var events = _pendingEventsPool.Get();
+
+            handleGroups(excluding.Always, groups, entity, false, events);
+            var indices = concrete.activeComponentIndices;
+            var count = concrete.activeComponentCount;
+            for (var i = 0; i < count; i++)
+            {
+                var positions = excluding.WithComponent(indices[i]);
+                if (positions != null)
+                    handleGroups(positions, groups, entity, added, events);
+            }
+
+            if (events.Count > 1)
+                events.Sort(PendingGroupEventOrder<TEntity>.Instance);
+
+            for (var i = 0; i < events.Count; i++)
+                events[i].Changed(groups[events[i].Position], entity, index, component);
+
+            _pendingEventsPool.Push(events);
+        }
+
+        static void handleGroups(List<int> positions, List<IGroup<TEntity>> groups, TEntity entity, bool onlyLeaving, List<PendingGroupEvent<TEntity>> events)
+        {
+            for (var i = 0; i < positions.Count; i++)
+            {
+                var group = groups[positions[i]];
+                if (onlyLeaving && !group.ContainsEntity(entity))
+                    continue;
+
+                var changed = group.HandleEntity(entity);
+                if (changed != null)
+                    events.Add(new PendingGroupEvent<TEntity>(positions[i], changed));
+            }
+        }
+
         void updateGroupsComponentAddedOrRemoved(IEntity entity, int index, IComponent component)
         {
             var groups = _groupsForIndex[index];
@@ -391,6 +465,12 @@ namespace Entitas
                         return;
 
                     excludedOnly = null;
+                }
+
+                if (excludedOnly != null && _excludingGroupsForIndex[index] is ExcludingGroups excluding && entity.isEnabled && entity is Entity own)
+                {
+                    updateOwnGroups(excluding, own, index, component, added);
+                    return;
                 }
 
                 if (groups.Count == 1)

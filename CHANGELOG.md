@@ -51,6 +51,12 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   the dense array and its code path. Nothing public changed. Reading a component of a paged
   entity costs about a nanosecond more (`ManyComponentTypesBenchmarks`). A destroyed entity
   gives its pages back to a pool of its context, so reused entities allocate none once warm.
+- **Changing an exclude-by-default flag visits only the entity's own groups.** The flag sits in every
+  group's NoneOf, so setting or clearing it still looked at each group of the context to find the
+  few that hold the entity (~22 µs an entity with the ~1000 groups of a ported game, 130 ms when a
+  level switched off 5,900 entities). Past 32 groups on a component, `Context` finds the groups that
+  only exclude it through one component each of them asks for. Contents, events and their order are
+  the same. Nothing public changed.
 - **Adding a component a group only excludes skips that group unless the entity is in it.** Such a
   component (a NoneOf) can only take an entity out, so `Context` no longer matches every group for
   it. With exclude-by-default the flag sits in every group's NoneOf, and setting it cost a match
