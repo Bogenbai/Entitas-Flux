@@ -11,6 +11,8 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-24
+
 ### Added
 - **Exclude-by-default: `ContextDefinition("Game", ExcludeByDefault = "Disabled")`.** Names a
   component of the context (usually a flag) that every generated matcher leaves out:
@@ -63,6 +65,10 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
   per group (708 groups in a ported game: ~7 µs an entity). An entity's first component visits
   only the groups that include it, since a componentless entity is in no group: a flag set on a
   fresh entity before its other components now costs nothing.
+- **A group created mid-run is filled from an existing group.** It used to walk every entity of
+  the context. A group whose AllOf and NoneOf are subsets of the new matcher's (and that has no
+  AnyOf) already holds every entity the new one can match, so the smallest such group is walked
+  instead. Contents and events are the same.
 
 ### Fixed
 - **`Group.GetEntities(buffer)` no longer allocates after the group's membership changed.**
@@ -692,7 +698,8 @@ First release of the fork.
 - **Safe component removal** — `SafeRemoveX()` instead of guarding every `RemoveX()`.
 - **Searchable component dropdown** in the Unity inspector.
 
-[Unreleased]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.0...v0.6.1
