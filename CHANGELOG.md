@@ -11,6 +11,16 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-30
+
+### Fixed
+- **On Windows git could not switch branches or discard changes while Claude Code was open.** Its
+  MCP server ran `entitas-graph.dll` from the project, and Windows locks a running program's
+  files, so git failed as soon as another branch had another version of the tool. The
+  `entitas-graph` script now runs the server from a copy in the user's cache
+  (`~/.cache/entitas-graph/<hash>`, one per version of the tool, about 10 MB). Run `install` once
+  to get the new script. Not yet confirmed on Windows.
+
 ## [0.6.4] - 2026-12-24
 
 ### Added
@@ -698,7 +708,8 @@ First release of the fork.
 - **Safe component removal** — `SafeRemoveX()` instead of guarding every `RemoveX()`.
 - **Searchable component dropdown** in the Unity inspector.
 
-[Unreleased]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/Bogenbai/Entitas-Flux/compare/v0.6.1...v0.6.2
