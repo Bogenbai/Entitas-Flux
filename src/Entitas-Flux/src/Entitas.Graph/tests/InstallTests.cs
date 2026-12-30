@@ -187,6 +187,55 @@ namespace Entitas.Graph.Tests
             Graph("flow HireRequest").Should().Be($"tool={package}/entitas-graph.dll args=flow HireRequest root={_repo}/src/game");
         }
 
+        [Fact]
+        public void The_MCP_server_runs_from_a_copy_so_that_git_can_replace_the_tool_while_it_runs()
+        {
+            if (OperatingSystem.IsWindows()) return; // runs the sh wrapper; the same git alias is what Windows gets
+
+            var bin = Path.Combine(_repo, "bin");
+            Directory.CreateDirectory(bin);
+            File.WriteAllText(Path.Combine(bin, "dotnet"), "#!/bin/sh\necho \"$1\"\n");
+            Run("chmod", "+x", Path.Combine(bin, "dotnet"));
+            var tools = Path.GetDirectoryName(_tool)!;
+            Directory.CreateDirectory(tools);
+            File.WriteAllText(_tool, "first");
+            File.WriteAllText(Path.Combine(tools, "entitas-graph.runtimeconfig.json"), "{}");
+            File.WriteAllText(Path.Combine(tools, "Microsoft.CodeAnalysis.dll"), "roslyn");
+            Install();
+
+            string RunFrom(string command, string cache)
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(RepoFile("entitas-graph")) { RedirectStandardOutput = true, UseShellExecute = false };
+                start.ArgumentList.Add(command);
+                start.Environment["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+                start.Environment["XDG_CACHE_HOME"] = cache;
+                using var process = System.Diagnostics.Process.Start(start)!;
+                var output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                return output.Trim();
+            }
+
+            var cache = Path.Combine(_repo, "my cache");
+            var first = RunFrom("mcp", cache);
+            first.Should().StartWith(Path.Combine(cache, "entitas-graph") + "/").And.EndWith("/entitas-graph.dll");
+            File.ReadAllText(first).Should().Be("first");
+            Directory.GetFiles(Path.GetDirectoryName(first)!).Select(Path.GetFileName).Should()
+                .BeEquivalentTo("entitas-graph.dll", "entitas-graph.runtimeconfig.json", "Microsoft.CodeAnalysis.dll");
+            RunFrom("mcp", cache).Should().Be(first, "the same tool is copied once");
+
+            File.WriteAllText(_tool, "second");
+            var second = RunFrom("mcp", cache);
+            second.Should().NotBe(first, "another version gets a folder of its own, and a server of the old one keeps its files");
+            File.ReadAllText(second).Should().Be("second");
+            File.ReadAllText(first).Should().Be("first");
+
+            RunFrom("who-reads", cache).Should().Be(_tool, "a command that ends in seconds needs no copy");
+
+            var file = Path.Combine(_repo, "not-a-folder");
+            File.WriteAllText(file, string.Empty);
+            RunFrom("mcp", file).Should().Be(_tool, "without a cache folder the server still starts");
+        }
+
         static void Run(string file, params string[] args)
         {
             var start = new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = false };
@@ -302,6 +351,7 @@ namespace Entitas.Graph.Tests
             var server = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(repo, ".mcp.json"))).RootElement.GetProperty("mcpServers").GetProperty("entitas-graph");
             var start = new System.Diagnostics.ProcessStartInfo(server.GetProperty("command").GetString()!) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = Path.Combine(unity, "Assets", "Code") };
             foreach (var argument in server.GetProperty("args").EnumerateArray()) start.ArgumentList.Add(argument.GetString()!);
+            start.Environment["XDG_CACHE_HOME"] = Path.Combine(_repo, "cache");
             using var process = System.Diagnostics.Process.Start(start)!;
             process.StandardInput.Write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n");
             process.StandardInput.Close();

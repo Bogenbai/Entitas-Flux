@@ -11,6 +11,14 @@ a minor bump may carry behaviour changes, and each one says so under **Changed**
 
 ## [Unreleased]
 
+### Fixed
+- **On Windows git could not switch branches or discard changes while Claude Code was open.** Its
+  MCP server ran `entitas-graph.dll` from the project, and Windows locks a running program's
+  files, so git failed as soon as another branch had another version of the tool. The
+  `entitas-graph` script now runs the server from a copy in the user's cache
+  (`~/.cache/entitas-graph/<hash>`, one per version of the tool, about 10 MB). Run `install` once
+  to get the new script. Not yet confirmed on Windows.
+
 ## [0.6.4] - 2026-12-24
 
 ### Added
